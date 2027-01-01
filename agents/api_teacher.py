@@ -15,8 +15,8 @@ class APITeacher:
         groq_model: str | None = None,
         gemini_model: str | None = None,
     ):
-        self.groq_model = groq_model or os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
-        self.gemini_model = gemini_model or os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+        self.groq_model = groq_model or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+        self.gemini_model = gemini_model or os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 
         self._groq_client = None
         self._gemini_client = None
@@ -27,15 +27,23 @@ class APITeacher:
         if groq_api_key:
             try:
                 from groq import Groq
+
                 self._groq_client = Groq(api_key=groq_api_key)
             except Exception as e:
                 print(f"[api_teacher] Failed to initialize Groq client: {e}")
 
         if gemini_api_key:
             try:
-                import google.generativeai as genai
-                genai.configure(api_key=gemini_api_key)
-                self._gemini_client = genai.GenerativeModel(self.gemini_model)
+                from google import genai
+                from google.genai import types
+
+                self._gemini_client = genai.Client(
+                    api_key=gemini_api_key,
+                    http_options=types.HttpOptions(
+                        timeout=25000,  # 15 seconds (in ms)
+                        retry_options=types.HttpRetryOptions(attempts=1),
+                    ),
+                )
             except Exception as e:
                 print(f"[api_teacher] Failed to initialize Gemini client: {e}")
 
@@ -47,16 +55,25 @@ class APITeacher:
             messages=[{"role": "user", "content": prompt}],
             max_tokens=max_tokens,
         )
-        return response.choices[0].message.content
+        text = response.choices[0].message.content
+        if not text:
+            raise RuntimeError("Groq returned an empty response")
+        return text
 
     def _call_gemini(self, prompt: str, max_tokens: int = 1024) -> str:
         if not self._gemini_client:
             raise RuntimeError("Gemini client not configured (missing GEMINI_API_KEY)")
-        response = self._gemini_client.generate_content(
-            prompt,
-            generation_config={"max_output_tokens": max_tokens},
+        from google.genai import types
+
+        response = self._gemini_client.models.generate_content(
+            model=self.gemini_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(max_output_tokens=max(max_tokens, 4096)),
         )
-        return response.text
+        text = response.text
+        if not text:
+            raise RuntimeError("Gemini returned an empty response")
+        return text
 
     def generate(self, prompt: str, max_tokens: int = 1024) -> str:
         """
