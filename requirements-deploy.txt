@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+pydantic
+python-dotenv
+scikit-learn==1.9.0
+requests
+groq
+google-generativeai

@@ -9,6 +9,8 @@ __pycache__/
 adc/
 
 # Environment / secrets
+.env.*
+!.env.example
 .env
 
 # Model artifacts
@@ -43,3 +45,5 @@ models/*
 !models/router.pkl
 !evaluation/results/teacher_baseline.json
 llama.cpp/
+
+.pytest_cache/

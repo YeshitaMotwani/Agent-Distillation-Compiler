@@ -1,17 +1,14 @@
-import Navbar from "@/components/navbar/Navbar";
-import Footer from "@/components/footer/Footer";
-import DemoLayout from "@/components/demo/DemoLayout";
+import DemoPage from "@/components/demo/page";
 
 export const metadata = {
-  title: "Demo — Agent Distillation Compiler",
+  title: "Live Demo | Agent Distillation Compiler",
+  description: "Try hybrid student/teacher code generation with real-time complexity routing.",
 };
 
-export default function DemoPage() {
+export default function DemoRoute() {
   return (
     <main>
-      <Navbar />
-      <DemoLayout />
-      <Footer />
+      <DemoPage />
     </main>
   );
 }
