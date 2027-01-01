@@ -17,9 +17,8 @@ export default function DemoLayout() {
   async function handleGenerate() {
     setStatus("loading");
     try {
-      const res = await generateCode({ problem, maxNewTokens: 1024,model });
+      const res = await generateCode({ problem, maxNewTokens: 3072, model });
       setResult(res);
-      console.log("API response:", res);
       setStatus("done");
     } catch (err) {
       setStatus("error");
@@ -32,7 +31,6 @@ export default function DemoLayout() {
         <ProblemInput value={problem} onChange={setProblem} />
         <ExampleCarousel onSelect={setProblem} />
         <ModelSelector value={model} onChange={setModel} />
-        <p className="text-xs text-slate-500">Routing is currently automatic (server-side).</p>
         <GenerateButton onClick={handleGenerate} status={status} />
       </div>
 

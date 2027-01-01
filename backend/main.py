@@ -5,6 +5,7 @@ to predict student vs. teacher routing, then generates code via agents/teacher_r
 """
 
 import os
+import re
 import sys
 import time
 
@@ -27,7 +28,7 @@ app = FastAPI(
 )
 
 allowed_origins = [
-    origin.strip()
+    origin.strip().strip('"').strip("'").rstrip("/")
     for origin in os.environ.get("ALLOWED_ORIGINS", "http://localhost:3000").split(",")
     if origin.strip()
 ]
@@ -41,6 +42,32 @@ app.add_middleware(
 )
 
 router: ComplexityRouter | None = None
+
+
+def _clean_code_output(text: str) -> str:
+    """Return raw Python code even if the model wraps it in markdown fences/prose."""
+    stripped = text.strip()
+    single_block = re.match(
+        r"^```(?:python|py)?\s*\n(.*?)\n?```$",
+        stripped,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    if single_block:
+        return single_block.group(1).strip()
+
+    blocks = re.findall(
+        r"```(?:python|py)?\s*\n(.*?)```",
+        stripped,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    if blocks:
+        return "\n\n".join(block.strip() for block in blocks if block.strip())
+
+    # Handle an opening fence left unclosed on truncation
+    if stripped.startswith("```"):
+        stripped = re.sub(r"^```(?:python|py)?\s*\n?", "", stripped, flags=re.IGNORECASE)
+        stripped = re.sub(r"\n?```$", "", stripped)
+    return stripped.strip()
 
 
 @app.on_event("startup")
@@ -91,18 +118,28 @@ def generate(request: GenerateRequest):
 
     if route == "teacher":
         prompt = (
-            "You are an expert Python engineer. Briefly plan your approach, then write clean, "
-            "correct Python code that solves the following problem.\n\n"
+            "Write clean, well-documented Python code for the problem below. "
+            "Include a brief docstring outlining your approach, concise inline comments, "
+            "and a small example inside `if __name__ == '__main__':`. "
+            "Output ONLY valid Python code with no markdown prose or triple-backtick fences.\n\n"
             f"Problem:\n{request.problem}"
         )
     else:
-        prompt = f"Problem:\n{request.problem}\n\nSolve this concisely in Python."
+        prompt = (
+            "Solve the following problem concisely in Python. "
+            "Output ONLY valid Python code with no markdown prose, explanations, or triple-backtick fences.\n\n"
+            f"Problem:\n{request.problem}"
+        )
+
+    # Keep a 3072-token floor so reasoning tokens + lengthy solutions don't clip mid-code
+    max_tokens = min(max(request.max_new_tokens, 3072), 4096)
 
     try:
-        code = call_teacher(prompt)
+        raw_output = call_teacher(prompt, max_tokens=max_tokens)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Generation failed: {e}")
 
+    code = _clean_code_output(raw_output)
     latency = time.time() - t0
     return GenerateResponse(
         code=code,

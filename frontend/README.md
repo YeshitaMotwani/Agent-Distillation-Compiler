@@ -1,36 +1,43 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# Agent Distillation Compiler — Frontend
 
-## Getting Started
+Next.js web interface for the [Agent Distillation Compiler](../README.md) project, built with Tailwind CSS, Recharts, and Framer Motion.
 
-First, run the development server:
+- **Live Site:** https://agent-distillation-compiler.vercel.app
+- **Interactive Demo:** https://agent-distillation-compiler.vercel.app/demo
+- **Backend API:** https://agent-distillation-compiler.onrender.com
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Pages
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- `/` — landing page with hero, feature cards, and pipeline overview
+- `/demo` — live code generation against the FastAPI backend (`ComplexityRouter` + Groq/Gemini fallback in cloud mode) with route, latency, and copy/download support
+- `/benchmarks` — pass@1 comparison, latency, VRAM footprint, CUDA vs. Vulkan throughput, DPO improvement, and router accuracy charts
+- `/architecture` — pipeline walkthrough, tech stack, and bugs found & fixed
+- `/about` — team roles and project overview
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+## Local Development
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Start the FastAPI backend from the repository root (see the root `README.md`), listening on `http://localhost:8000`.
+2. Create `frontend/.env.local`:
+   ```env
+   NEXT_PUBLIC_API_URL=http://localhost:8000
+   ```
+3. Install dependencies and start the dev server:
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
+4. Open [http://localhost:3000](http://localhost:3000).
 
-## Learn More
+## Environment Variables
 
-To learn more about Next.js, take a look at the following resources:
+| Variable | Description | Example |
+|---|---|---|
+| `NEXT_PUBLIC_API_URL` | Base URL of the FastAPI backend (trailing slashes are stripped automatically in `lib/api.js`) | `https://agent-distillation-compiler.onrender.com` |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Deployment (Vercel)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Root Directory:** `frontend`
+- **Build Command / Output:** Next.js defaults
+- **Environment Variable:** `NEXT_PUBLIC_API_URL` set to the deployed Render backend URL (no trailing slash). Because `NEXT_PUBLIC_*` values are inlined at build time, trigger a fresh redeploy after changing it.
+- **CORS:** Ensure the Vercel origin (e.g. `https://agent-distillation-compiler.vercel.app`) is included in the backend's `ALLOWED_ORIGINS` environment variable on Render.

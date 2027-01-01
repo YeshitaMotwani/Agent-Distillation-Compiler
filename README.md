@@ -6,6 +6,8 @@
 
 Distilling a slow, expensive multi-agent coding pipeline into a single fine-tuned model that solves problems in one pass — at a fraction of the latency and cost, with comparable accuracy.
 
+**Live App:** [agent-distillation-compiler.vercel.app](https://agent-distillation-compiler.vercel.app) · **Interactive Demo:** [/demo](https://agent-distillation-compiler.vercel.app/demo) · **Backend API:** [agent-distillation-compiler.onrender.com](https://agent-distillation-compiler.onrender.com/docs)
+
 ---
 
 ## What This Is
@@ -49,7 +51,7 @@ Problem + tests
     Trajectory logged → compressed → SFT training data
 ```
 
-A **teacher router** (`agents/teacher_router.py`) tries a local Ollama model first, falling back to Groq/Gemini API teachers on failure — so the pipeline works whether you have a local GPU or not.
+A **teacher router** (`agents/teacher_router.py`) tries a local Ollama model first, falling back to Groq/Gemini API teachers (`agents/api_teacher.py`, using `groq` and `google-genai`) on failure — so the pipeline works whether you have a local GPU or not.
 
 Passing trajectories are compressed (`agents/compressor.py`) from a multi-step trace into a single coherent chain-of-thought, forming the supervised fine-tuning dataset for the student model.
 
@@ -86,51 +88,65 @@ Full charts: `benchmarks/`. Full writeup: `docs/final_report.md`, `docs/model_ca
 | Layer | Tools |
 |---|---|
 | Teacher orchestration | LangGraph |
-| Teacher models | Ollama (local) + Groq/Gemini (API fallback) |
+| Teacher models | Ollama (local) + Groq / Gemini via `google-genai` (API fallback) |
 | Fine-tuning | Unsloth (QLoRA 4-bit), TRL (SFT + DPO) |
 | Sandbox execution | Docker |
 | Inference export | llama.cpp (GGUF, CUDA + Vulkan backends) |
-| Backend | FastAPI |
+| Backend | FastAPI, scikit-learn |
 | Frontend | Next.js, Tailwind CSS, Recharts, Framer Motion |
+| Deployment | Vercel (frontend), Render (backend API) |
 | Tracking | Weights & Biases |
 
 ## Repository Structure
 
 ```
-agents/            # planner, coder, debugger, sandbox executor, teacher router
-training/          # QLoRA and DPO training scripts (per team member's config), shared W&B config
-datasets/          # raw trajectories, compressed SFT data, train/val/test splits
-evaluation/        # pass@1 checkpoint eval, final benchmark suite
-inference/         # router, GGUF export, serving
-backend/           # FastAPI serving endpoint (wraps inference/serve.py)
-frontend/          # Next.js demo UI (landing, live demo, benchmarks, architecture, about)
-docker_configs/    # sandbox execution Dockerfile
-docs/              # architecture, training guide, final report, bug log
-benchmarks/        # comparison charts
+agents/                  # planner, coder, debugger, sandbox executor, teacher/API router
+training/                # QLoRA and DPO training scripts (per team member's config), shared W&B config
+datasets/                # raw trajectories, compressed SFT data, train/val/test splits
+evaluation/              # pass@1 checkpoint eval, final benchmark suite
+inference/               # router, GGUF export, local serving
+models/                  # trained router.pkl and run metadata JSON
+backend/                 # FastAPI serving endpoint (complexity routing + API/Ollama fallback)
+frontend/                # Next.js demo UI (landing, live demo, benchmarks, architecture, about)
+docker_configs/          # sandbox execution and app Dockerfiles
+docs/                    # architecture, training guide, final report, bug log
+benchmarks/              # comparison charts
+requirements-deploy.txt  # lightweight cloud dependencies (excludes CUDA/Unsloth/BitsAndBytes)
 ```
 
-## Live Demo (Frontend)
+## Live Demo
 
-A recruiter-facing demo UI — landing page, live code generation, real benchmark charts, and architecture walkthrough.
+A live recruiter-facing deployment — landing page, interactive code generation, real benchmark charts, and architecture walkthrough.
+
+- **Frontend:** https://agent-distillation-compiler.vercel.app
+- **Interactive Demo:** https://agent-distillation-compiler.vercel.app/demo
+- **Backend API:** https://agent-distillation-compiler.onrender.com
+- **Health Check:** https://agent-distillation-compiler.onrender.com/health
+- **API Docs (Swagger):** https://agent-distillation-compiler.onrender.com/docs
+
+*(Note: The Render free-tier backend spins down after 15 minutes of inactivity and takes ~1 minute to wake on the first request. Opening `/health` first pre-warms it.)*
 
 **Pages:**
 - `/` — landing page with animated hero, feature cards, pipeline overview
-- `/demo` — live code generation against the real backend (problem input, examples, generated code with copy/download, latency + route metadata)
+- `/demo` — live code generation against the FastAPI backend (problem input, examples, generated code with copy/download, latency + route metadata)
 - `/benchmarks` — real project results: pass@1 comparison, latency, VRAM footprint, CUDA vs Vulkan speed, DPO improvement, router accuracy
 - `/architecture` — detailed pipeline breakdown, tech stack, bugs found & fixed
 - `/about` — team and project summary
 
-**Known limitation:** the live demo defaults to student-only routing. Sequential loading of both student and teacher models exceeds available VRAM on 6GB consumer GPUs — a genuine hardware constraint, not a design limitation. The teacher pipeline and router are fully implemented and verified independently (see `docs/final_report.md`).
+**How routing works in each mode:**
+- **Cloud deployment (`SKIP_OLLAMA=1`):** Runs the trained `ComplexityRouter` (`models/router.pkl`) on Render and serves both `student` and `teacher` prompt paths via the Groq (primary) / Gemini (fallback) API teacher (`agents/api_teacher.py`), since free-tier cloud instances do not host GPU model weights. The UI toggle lets you pick `auto` (server-side routing) or force `student`.
+- **Local 6GB GPU mode:** Sequential loading of both local QLoRA student and Ollama teacher models exceeds available VRAM on 6GB consumer GPUs — a hardware constraint rather than a design limitation. Both pipelines are implemented and verified independently (see `docs/final_report.md`).
 
-### Running the frontend + backend together
+### Running the frontend + backend locally
 
-**Terminal 1 — backend:**
+**Terminal 1 — backend (from repo root):**
 ```bash
-cd backend
-pip install fastapi uvicorn
-python -m uvicorn main:app --port 8000
+pip install -r requirements-deploy.txt
+# API-only mode (Linux/macOS: export SKIP_OLLAMA=1 | PowerShell: $env:SKIP_OLLAMA="1")
+export SKIP_OLLAMA=1
+uvicorn backend.main:app --host 0.0.0.0 --port 8000
 ```
-Wait for `Application startup complete.` (loads the student model, takes ~10-60s).
+Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` in `.env` (optional model overrides: `GROQ_MODEL`, `GEMINI_MODEL`). Wait for `Application startup complete.` and `Loaded router from .../models/router.pkl`.
 
 **Terminal 2 — frontend:**
 ```bash
@@ -141,11 +157,21 @@ npm run dev
 Visit `http://localhost:3000`.
 
 **Environment:** `frontend/.env.local` should contain:
-```
+```env
 NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
 
-## Setup — Backend / Pipeline
+### Cloud Deployment Settings
+
+- **Backend (Render Web Service):**
+  - **Build Command:** `pip install -r requirements-deploy.txt`
+  - **Start Command:** `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
+  - **Env Vars:** `SKIP_OLLAMA=1`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `ALLOWED_ORIGINS=http://localhost:3000,https://agent-distillation-compiler.vercel.app`
+- **Frontend (Vercel):**
+  - **Root Directory:** `frontend`
+  - **Env Vars:** `NEXT_PUBLIC_API_URL=https://agent-distillation-compiler.onrender.com` *(no trailing slash)*
+
+## Setup — Full Training / Pipeline
 
 See `docs/architecture.md` and per-member environment setup notes (e.g. `docs/env_sakshi.md`) for exact dependency versions and Windows-specific fixes (CUDA toolkit, gitignore patterns, package version pins).
 
@@ -187,7 +213,7 @@ All training runs (primary QLoRA, ablation run, and any future experiments) log 
 ## Known Limitations
 
 - **Dataset size**: 174 passing examples, below the original 800-1500 target. Pass@1 plateaued across configurations rather than improving with more training — a genuine data ceiling, not a config issue.
-- **Router accuracy**: 70.4% using simple hand-crafted features; a learned embedding-based router would likely outperform this heuristic.
+- **Router accuracy**: 70.4% using 4 simple hand-crafted text features (`len(problem)`, line count, loop count, `def` count); short one-line prompts outside the multi-line HumanEval/MBPP distribution can route to `teacher`, and a learned embedding-based router would likely outperform this heuristic.
 - **MBPP vs HumanEval gap**: MBPP's terser, more ambiguous problem statements consistently showed lower pass rates than HumanEval across every teacher and student configuration tested.
 
 ## Bugs Found & Fixed Along the Way
